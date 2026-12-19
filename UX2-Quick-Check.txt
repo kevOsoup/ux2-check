@@ -1,10 +1,10 @@
-# UX2 QUICK CHECK   /   Windows 10 and 11   /   1.0
+# UX2 QUICK CHECK   /   Windows 10 and 11   /   1.1
 # Use this smaller alternative on its own if you prefer built-in Windows tools.
 #
 # 1. Leave the UX2 connected. Unplug the headphones. Close your music apps.
 # 2. Read this file in Notepad. The commands below read local device settings
-#    and make a new text report on your Desktop. They do not play audio, record,
-#    change settings, download programs or send the report anywhere.
+#    and recent Windows events. They save a report on your Desktop.
+#    No audio, recording, setting changes, downloads or automatic sending.
 # 3. If comfortable running these commands, press Ctrl+A, then Ctrl+C here.
 #    From Start, open Windows PowerShell normally, without administrator rights.
 #    Paste the whole file once and press Enter. The lines starting with # are notes.
@@ -13,15 +13,16 @@
 #    If Windows blocks this or you see an error, stop and share what it says.
 #    Leave all security settings as they are.
 #
-# This shorter check identifies the USB route, driver and Windows sound endpoints.
-# The full Windows app also checks audio formats, ASIO and matching event logs.
+# The report includes only selected details of recent UX2 events.
+# It omits event messages, user and computer names from logs, and full device IDs.
+# If a log is unavailable, share the rest of the report. No admin access needed.
 
 & {
     $ErrorActionPreference = 'Stop'
     $stamp = Get-Date
     $file = 'UX2-Quick-' + $stamp.ToString('yyyyMMdd-HHmmss') + '.txt'
     $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    $lines = @("UX2 QUICK CHECK   /   " + $stamp.ToString('yyyy-MM-dd HH:mm:ss'))
+    $lines = @("UX2 QUICK CHECK 1.1   /   " + $stamp.ToString('yyyy-MM-dd HH:mm:ss'))
     $lines += 'Local snapshot only. No audio was played or recorded.'
     try {
         $bios = Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS'
@@ -85,7 +86,129 @@
             $lines += "$kind    Status $($item.Status)"
         }
     } catch { $lines += 'USB or sound device details unavailable. Use Windows PowerShell on Windows 10 or 11.' }
+
+    # Extract only known numeric fields. Do not copy messages, paths or raw XML.
+    function Get-UxEventFields($xml) {
+        $values = @{}
+        foreach ($item in $xml.GetElementsByTagName('Data')) {
+            $name = $item.GetAttribute('Name') -replace '[ _-]', ''
+            if ($name) { $values[$name] = $item.InnerText.Trim() }
+        }
+        $fields = @('Problem','ProblemStatus','Status','ErrorCode','RequestedSigningLevel',
+                    'ValidatedSigningLevel','TotalSignatureCount','Signature','SignatureType',
+                    'VerificationError','DriverVersion','FileVersion')
+        foreach ($name in $fields) {
+            if ($values[$name] -match '^(?:0x[0-9a-f]{1,16}|-?[0-9]{1,10}|[0-9]{1,5}(?:\.[0-9]{1,5}){1,3})$') {
+                "$name=$($values[$name])"
+            }
+        }
+    }
+
+    function Read-UxEvents($label, $filter) {
+        $limit = 600
+        $ci = $label -eq 'Code Integrity'
+        try {
+            $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $limit -ErrorAction Stop)
+        } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+                "$label   No events in this window."
+            } elseif ($_.Exception -is [UnauthorizedAccessException] -or
+                      $_.CategoryInfo.Category -eq 'PermissionDenied') {
+                "$label   Access denied. Leave security settings unchanged."
+            } else {
+                "$label   Log unavailable or unreadable."
+            }
+            return
+        }
+
+        $rows = @()
+        $signatures = @{}
+        $skipped = 0
+        $model = 'VID_0E41&PID_(?:4142|4151)(?![0-9a-f])|\b(?:Line\s*6|POD\s*Studio|TonePort)\s*UX-?2\b'
+        $driver = '\bL6(?:TP|POD)?UX2(?:[_-]?(?:64|32))?(?:\.(?:sys|inf|cat))?\b'
+        foreach ($eventRecord in $events) {
+            try {
+                $xml = [xml]$eventRecord.ToXml()
+                $idNum = [int]$eventRecord.Id
+                # Separate adjacent XML values so a filename cannot run into a status code.
+                $parts = foreach ($part in $xml.SelectNodes("/*/*[local-name()='EventData' or local-name()='UserData']//*[not(*)]")) {
+                    $part.InnerText
+                }
+                $data = $parts -join ' '
+                $activity = ''
+                if ($ci) {
+                    $correlation = $xml.GetElementsByTagName('Correlation')
+                    if ($correlation.Count) {
+                        $activity = $correlation[0].GetAttribute('ActivityID').Trim('{}')
+                        if ($activity -notmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
+                            $activity -eq '00000000-0000-0000-0000-000000000000') { $activity = '' }
+                    }
+                    # 3089 may have no filename. Pair it with a matching UX2 decision by ActivityID.
+                    if ($idNum -eq 3089 -and $activity) {
+                        $details = @(Get-UxEventFields $xml) -join ' '
+                        if (!$signatures.ContainsKey($activity)) { $signatures[$activity] = @() }
+                        $signatures[$activity] += "        Event 3089  $details"
+                        continue
+                    }
+                }
+                if ($data -notmatch $model -and $data -notmatch $driver) { continue }
+                $when = $eventRecord.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')
+                $note = ''
+                if ($ci) {
+                    switch ($idNum) {
+                        3077 { $note = 'Policy block' }
+                        3076 { $note = 'Audit only (this policy allowed loading)' }
+                        3034 { $note = 'Signing audit' }
+                        3033 { $note = 'Signing level failure' }
+                        3004 { $note = 'Signature check failure' }
+                        3089 { $note = 'Signature details' }
+                    }
+                    if (($idNum -eq 3077 -and $data -match '8F9CB695-5D48-48D6-A329-7202B44607E3') -or
+                        ($idNum -eq 3076 -and $data -match '784C4414-79F4-4C32-A6A5-F0FB42A51D0D')) {
+                        $note += ' - Windows Driver Policy'
+                    }
+                } elseif ($label -eq 'System') {
+                    $provider = $eventRecord.ProviderName
+                    if ($provider -in @('Microsoft-Windows-Kernel-PnP','Service Control Manager',
+                        'Microsoft-Windows-CodeIntegrity','Microsoft-Windows-UserPnp')) { $note = $provider }
+                }
+                $fileMatch = [regex]::Match($data, '(?i)\bL6(?:TP|POD)?UX2(?:[_-]?(?:32|64))?\.(?:sys|inf|cat)\b')
+                $fields = @(Get-UxEventFields $xml) -join ' '
+                $summary = "    $when   Event $idNum   $note   $($fileMatch.Value) $fields"
+                $rows += [pscustomobject]@{Text=$summary.TrimEnd(); Activity=$activity}
+            } catch { $skipped++ }
+        }
+
+        $extra = ''
+        if ($events.Count -ge $limit) { $extra += ' Scan limit reached.' }
+        if ($skipped) { $extra += " Unreadable entries $skipped." }
+        "$label   UX2 matches $($rows.Count) in $($events.Count) events checked.$extra"
+        $printed = @{}
+        foreach ($row in ($rows | Select-Object -First 8)) {
+            $row.Text
+            $key = $row.Activity
+            if ($key -and $signatures.ContainsKey($key) -and !$printed.ContainsKey($key)) {
+                $signatures[$key] | Select-Object -First 4
+                $printed[$key] = $true
+            }
+        }
+    }
+
     $lines += ''
+    $lines += 'Recent UX2 events   /   last 72 hours, local time'
+    $lines += 'Up to 600 entries per log, newest 8 matches and up to 4 related signatures shown.'
+    $since = $stamp.AddHours(-72)
+    $lines += @(Read-UxEvents 'Code Integrity' @{
+        LogName='Microsoft-Windows-CodeIntegrity/Operational'; StartTime=$since
+    })
+    $lines += @(Read-UxEvents 'Kernel PnP' @{
+        LogName='Microsoft-Windows-Kernel-PnP/Configuration'; StartTime=$since
+    })
+    $lines += @(Read-UxEvents 'System' @{
+        LogName='System'; StartTime=$since; Level=1,2,3
+    })
+    $lines += 'System includes only critical, error and warning events. Missing matches are inconclusive.'
+
     $lines += 'A status of OK does not confirm sound quality. A blank field means unavailable.'
     $lines += 'End of report.'
     $lines

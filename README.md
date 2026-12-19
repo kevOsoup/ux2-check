@@ -2,7 +2,7 @@
 
 [**Download UX2 Check v1.0 for Windows (.zip, 32 KB)**](https://github.com/kevOsoup/ux2-check/releases/download/v1.0.0/UX2-Check-Windows.zip)
 
-[**Download the PowerShell Quick Check (.txt, 5 KB)**](https://github.com/kevOsoup/ux2-check/releases/download/v1.0.0/UX2-Quick-Check.txt) · [Read the commands](UX2-Quick-Check.txt)
+[**Open PowerShell Quick Check 1.1 (.txt, 12 KB)**](https://raw.githubusercontent.com/kevOsoup/ux2-check/main/UX2-Quick-Check.txt) · [Read the commands](UX2-Quick-Check.txt)
 
 UX2 Check creates a text report for troubleshooting a Line 6 TonePort UX2 or POD Studio UX2. It reads local device settings without playing or recording audio. It requires no installation or administrator access.
 
@@ -18,14 +18,24 @@ If you have a second Windows computer that previously worked, use the same UX2 a
 
 ## PowerShell Quick Check
 
-If you prefer built-in Windows tools or Windows blocks the unsigned app, leave your security settings in place. The PowerShell version checks the computer, USB route, driver versions and Windows audio endpoints. Only the full app checks audio formats, ASIO registration and event logs.
+If you prefer built-in Windows tools or Windows blocks the unsigned app, leave your security settings in place. The PowerShell version checks the computer, USB route, driver versions and Windows audio endpoints. Version 1.1 also checks recent Windows events for UX2 driver problems such as Code 52. The Windows app adds audio formats and ASIO registration.
 
-1. Leave the UX2 connected, unplug the headphones and close music apps. No sound test is needed.
-2. [Download UX2-Quick-Check.txt](https://github.com/kevOsoup/ux2-check/releases/download/v1.0.0/UX2-Quick-Check.txt) and open it in Notepad. Read the instructions and commands first.
+1. Turn down the UX2, unplug headphones, switch off speakers and close music apps. To check a driver error, reconnect the USB cable once and wait about 15 seconds. Leave it connected. No sound test is needed.
+2. [Open UX2-Quick-Check.txt](https://raw.githubusercontent.com/kevOsoup/ux2-check/main/UX2-Quick-Check.txt) in your browser or Notepad. Check that the first line ends in 1.1. Read the instructions and commands first.
 3. If you’re comfortable with the commands, copy the entire file and paste it into a regular **Windows PowerShell** window. Press Enter. No administrator access is needed. If blocked, stop and leave security settings unchanged.
 4. Review the new `UX2-Quick-*.txt` report on the Desktop and send it privately to the person helping you. Mention whether you used a dock or adapter.
 
-The PowerShell check writes a local report automatically. It does not play audio, change settings or transmit data. It has been tested with simulated Windows device data only.
+The PowerShell check saves one report locally. It does not play audio, change settings or send data. Version 1.1 has been tested with simulated Windows events and devices. The original v1.0.0 release still contains the older text file.
+
+### Reading the event summary
+
+The check looks back 72 hours at up to 600 entries each in Code Integrity, Kernel PnP Configuration and System. For System, it reads only warnings, errors and critical events. It shows up to eight recent UX2 matches per log. It reports local times, event IDs, known UX2 driver filenames and selected numeric fields. It omits full paths, raw event text, computer names from events and full device IDs.
+
+- A Code Integrity event **3077** records a policy block. **3076** is an audit and does not establish a block. The check labels the [Windows Driver Policy](https://support.microsoft.com/en-us/windows/hardware/drivers/the-windows-driver-policy) only when the matching policy identifier appears.
+- Where available, up to four [3089 signature records](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/event-id-explanations) appear beneath the event with the same activity ID. Compare times with the USB reconnection. Older events can refer to another driver version.
+- If a log is inaccessible, empty or reaches the scan limit, the report says so. Missing entries do not rule out a driver problem. Leave security settings in place and share the partial report.
+
+[Simulated event tests](Tests/QuickCheck.ps1)
 
 ## What the full app reports
 
@@ -51,7 +61,7 @@ SHA-256 for `UX2-Check-Windows.zip`
 SHA-256 for `UX2-Quick-Check.txt`
 
 ```
-9b1a9c2a238cce0aa73039878b85abb05add6563c26f09aa8dee2c69edf884ca
+2ef30a4946655b316bbd2c167fe3222d643f0ff7b52f684fd72a1bfebf61cea5
 ```
 
 Independent diagnostic utility. No affiliation with Line 6 or Dell.
