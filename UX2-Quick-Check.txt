@@ -1,0 +1,98 @@
+# UX2 QUICK CHECK   /   Windows 10 and 11   /   1.0
+# Use this smaller alternative on its own if you prefer built-in Windows tools.
+#
+# 1. Leave the UX2 connected. Unplug the headphones. Close your music apps.
+# 2. Read this file in Notepad. The commands below read local device settings
+#    and make a new text report on your Desktop. They do not play audio, record,
+#    change settings, download programs or send the report anywhere.
+# 3. If comfortable running these commands, press Ctrl+A, then Ctrl+C here.
+#    From Start, open Windows PowerShell normally, without administrator rights.
+#    Paste the whole file once and press Enter. The lines starting with # are notes.
+# 4. Wait for the file name. Review the new UX2-Quick report on the Desktop.
+#    Send only the report, with a note about whether you used a dock or adapter.
+#    If Windows blocks this or you see an error, stop and share what it says.
+#    Leave all security settings as they are.
+#
+# This shorter check identifies the USB route, driver and Windows sound endpoints.
+# The full Windows app also checks audio formats, ASIO and matching event logs.
+
+& {
+    $ErrorActionPreference = 'Stop'
+    $stamp = Get-Date
+    $file = 'UX2-Quick-' + $stamp.ToString('yyyyMMdd-HHmmss') + '.txt'
+    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    $lines = @("UX2 QUICK CHECK   /   " + $stamp.ToString('yyyy-MM-dd HH:mm:ss'))
+    $lines += 'Local snapshot only. No audio was played or recorded.'
+    try {
+        $bios = Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS'
+        $win = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+        $cpu = Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+        $lines += "Model   $($bios.SystemManufacturer) $($bios.SystemProductName)"
+        $lines += "BIOS    $($bios.BIOSVersion)"
+        $lines += "CPU     $($cpu.ProcessorNameString)"
+        $lines += "Windows release   $($win.DisplayVersion)    Build $($win.CurrentBuildNumber).$($win.UBR)"
+    } catch { $lines += 'Some computer details were unavailable.' }
+
+    $lines += ''
+    $lines += 'Connected USB devices on the Line 6 path'
+    try {
+        $devices = @(Get-PnpDevice -PresentOnly)
+        $nodes = @{}
+        foreach ($device in $devices) {
+            if ($device.InstanceId) { $nodes[$device.InstanceId] = $device }
+        }
+        $matches6 = @($devices | Where-Object {
+            $_.InstanceId -like 'USB\VID_0E41&*' -or
+                ($_.InstanceId -like 'USB\*' -and $_.FriendlyName -match 'UX-?2\b')
+        } | Sort-Object { $_.InstanceId.Length } -Descending)
+        if ($matches6.Count -eq 0) { $lines += 'No attached Line 6 USB product identified.' }
+        $seen = @{}
+        foreach ($first in $matches6) {
+            $id = $first.InstanceId
+            for ($step = 1; $id -and ($step -le 12); $step++) {
+                if ($seen.ContainsKey($id)) {
+                    if ($step -gt 1) { $lines += "    Continues at item $($seen[$id]) above." }
+                    break
+                }
+                $num = $seen.Count + 1
+                $seen[$id] = $num
+                $code = [regex]::Match($id,'(?i)VID_[0-9a-f]{4}&PID_[0-9a-f]{4}(?:&MI_[0-9a-f]{2})?|VEN_[0-9a-f]{4}&DEV_[0-9a-f]{4}').Value
+                $node = $nodes[$id]
+                $lines += "[$num]  $code   $($node.Class)   $($node.Status)"
+                $props = @{}
+                try {
+                    foreach ($p in (Get-PnpDeviceProperty -InstanceId $id)) {
+                        if ($p.KeyName) { $props[$p.KeyName] = $p.Data }
+                    }
+                } catch { $lines += '    Some USB properties could not be read.' }
+                $lines += "    $($props.DEVPKEY_Device_DeviceDesc)   Service $($props.DEVPKEY_Device_Service)"
+                $lines += "    Driver   $($props.DEVPKEY_Device_DriverProvider)   $($props.DEVPKEY_Device_DriverVersion)"
+                $lines += "    PnP problem code   $($props.DEVPKEY_Device_ProblemCode)"
+                if ($id -like 'PCI\*') { break }
+                $id = $props.DEVPKEY_Device_Parent
+            }
+        }
+        $lines += ''
+        $lines += 'Matching Windows audio endpoints'
+        $endpoints = @($devices | Where-Object {
+            $_.Class -eq 'AudioEndpoint' -and $_.FriendlyName -match 'UX-?2\b|Line\s?6|TonePort|POD Studio'
+        })
+        if (!$endpoints.Count) { $lines += 'No matching audio endpoint found.' }
+        foreach ($item in $endpoints) {
+            $kind = 'Audio'
+            if ($item.InstanceId -match '\{0\.0\.0\.') { $kind = 'Playback' }
+            if ($item.InstanceId -match '\{0\.0\.1\.') { $kind = 'Input' }
+            $lines += "$kind    Status $($item.Status)"
+        }
+    } catch { $lines += 'USB or sound device details unavailable. Use Windows PowerShell on Windows 10 or 11.' }
+    $lines += ''
+    $lines += 'A status of OK does not confirm sound quality. A blank field means unavailable.'
+    $lines += 'End of report.'
+    $lines
+    try {
+        if (!$desktop) { throw 'No Desktop folder' }
+        $lines | Out-File -LiteralPath (Join-Path $desktop $file) -Encoding utf8 -NoClobber
+        Write-Host "Saved on your Desktop as $file"
+    } catch { Write-Host 'Could not save. Copy the report shown above into a new text file.' }
+}
+
