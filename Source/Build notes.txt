@@ -1,0 +1,37 @@
+UX2 Check 1.0    /    Source and scope
+
+This unsigned Windows Forms app is independent of Dell and Line 6. It
+targets Any CPU on .NET Framework 4.7.2 or later. No extra libraries
+are required. The manifest requests the current user's rights.
+
+A Visual Studio Developer Command Prompt with the .NET Framework
+targeting pack and Roslyn can build this directory with the command below.
+
+csc /nologo /target:winexe /platform:anycpu /optimize+ /deterministic+ /win32manifest:app.manifest /out:UX2Check.exe /reference:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Xml.dll UX2Check.cs
+
+The supplied binary was cross-compiled against .NET Framework 4.7.2
+reference assemblies. Different compilers may produce different bytes.
+
+* Configuration Manager reads present USB nodes and follows parents.
+  USB product 0E41:4142 is TonePort UX2 and 0E41:4151 is POD Studio UX2.
+  Device descriptions can also identify a UX2. The output omits complete
+  device instance identifiers.
+* Core Audio reads endpoint properties, Windows defaults, shared-mode
+  formats and the effects flag where available. It never activates a
+  streaming client. Renamed endpoints may be missed.
+* Registry reads cover hardware and system versions, ASIO registration
+  and selected Line 6 software. The ASIO driver is never opened.
+* Event queries filter recent warnings and errors in the System, Kernel
+  PnP and Code Integrity logs locally. Only counts, times, limited provider
+  names and event numbers appear. Some logs may be unavailable.
+* There are no network, shell execution or automatic update functions.
+  Reports are saved only on request. Any synced folder will follow the
+  computer's usual sync settings.
+
+Technical references
+
+https://learn.microsoft.com/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_parent
+https://learn.microsoft.com/windows/win32/coreaudio/device-properties
+https://learn.microsoft.com/windows/win32/coreaudio/pkey-audioengine-deviceformat
+https://github.com/torvalds/linux/blob/master/sound/usb/line6/toneport.c
+https://kb.line6.com/usb-audio-troubleshooting
